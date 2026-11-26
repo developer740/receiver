@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>MirrorSDK Receiver</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="https://www.gstatic.com/cast/sdk/libs/caf_receiver/v3/cast_receiver_framework.js"></script>
+</head>
+<body>
+  <!-- Normal media casting (MirrorSDK cast) keeps working through the standard CAF player. -->
+  <cast-media-player id="player"></cast-media-player>
+
+  <!-- Screen mirror: fMP4 (H.264 + AAC) over WebSocket → Media Source Extensions. -->
+  <video id="mirror" autoplay playsinline hidden></video>
+  <img id="mjpeg" alt="" hidden>
+  <div id="overlay" hidden><div class="spinner"></div><p id="overlay-text">Connecting…</p></div>
+
+  <script src="mirror-player.js"></script>
+  <script src="receiver.js"></script>
+</body>
+</html>
