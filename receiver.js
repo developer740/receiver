@@ -30,6 +30,7 @@
 
   // Restores the idle Cast UI. Runs when the shared player ends a session (stop/fail/stall) and for the legacy MJPEG path.
   function resetUi(reason) {
+    stopLiveChase();
     session = null;
     mjpeg.hidden = true;
     mjpeg.removeAttribute('src');
@@ -49,9 +50,30 @@
 
   function stopMirror(reason) {
     if (!session) return;
+    stopLiveChase();
     if (session.native) { try { context.getPlayerManager().stop(); } catch (e) {} }
     else mirror.stop(reason);   // no-op for the MJPEG path (no active MSE session)
     resetUi(reason);
+  }
+
+  // The native player buffers several seconds of a progressive live stream, which shows as latency.
+  // Pull it back to the live edge whenever it drifts too far behind, for ~sub-second latency.
+  var liveTimer = null;
+  var LIVE_TARGET_S = 0.5;   // aim this far behind live
+  var LIVE_JUMP_S = 1.2;     // seek when further behind than this
+  function stopLiveChase() { if (liveTimer) { clearInterval(liveTimer); liveTimer = null; } }
+  function startLiveChase() {
+    stopLiveChase();
+    var pm = context.getPlayerManager();
+    liveTimer = setInterval(function () {
+      try {
+        var range = pm.getLiveSeekableRange && pm.getLiveSeekableRange();
+        if (!range || typeof range.end !== 'number') return;
+        var cur = pm.getCurrentTimeSec();
+        if (typeof cur !== 'number') return;
+        if (range.end - cur > LIVE_JUMP_S) pm.seek(range.end - LIVE_TARGET_S);
+      } catch (e) { /* ignore */ }
+    }, 1000);
   }
 
   // Native path: the phone serves the fMP4 live stream over a plain HTTP GET and we let the built-in
@@ -79,7 +101,7 @@
       load.media = media;
       load.autoplay = true;
       context.getPlayerManager().load(load)
-        .then(function () { status('playing'); })
+        .then(function () { status('playing'); startLiveChase(); })
         .catch(function (e) { status('error', { error: 'load failed: ' + (e && (e.message || e)) }); resetUi('load failed'); });
     } catch (e) {
       status('error', { error: 'load exception: ' + (e && (e.message || e)) });
