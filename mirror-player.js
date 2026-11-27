@@ -85,6 +85,11 @@
       ct(s.stallTimer);
       s.stallTimer = st(function () {
         if (session !== s) return;
+        if (!s.playing) {   // never started: tell the phone why (an 'idle' would be indistinguishable from a normal stop)
+          fail(s, 'no stream data from the phone within ' + Math.round(stallMs / 1000) + ' s (websocket ' +
+            (s.opened ? 'open' : 'not open') + ', init ' + (s.gotInit ? 'received' : 'missing') + ', ' + s.ws.url + ')');
+          return;
+        }
         status('idle');
         showOverlay('Stream lost');
         teardown('stalled', true);
@@ -134,7 +139,8 @@
       video.src = URLApi.createObjectURL(ms);
       ms.addEventListener('sourceopen', function () {
         if (session !== s) return;
-        s.sourceBuffer = ms.addSourceBuffer(type);
+        try { s.sourceBuffer = ms.addSourceBuffer(type); }
+        catch (e) { fail(s, 'addSourceBuffer failed: ' + (e && e.message)); return; }
         s.sourceBuffer.mode = 'segments';
         s.sourceBuffer.addEventListener('updateend', function () { pump(s); });
         s.sourceBuffer.addEventListener('error', function () { fail(s, 'decoder error'); });
@@ -152,15 +158,19 @@
       video.hidden = false;
       showOverlay('Connecting…');
 
-      var ws = new WS(p.ws);
+      var ws;
+      try { ws = new WS(p.ws); }   // throws SecurityError for ws:// from an https page when mixed content is blocked
+      catch (e) { fail(s, 'cannot open websocket ' + p.ws + ': ' + (e && (e.name + ' ' + e.message))); return; }
       ws.binaryType = 'arraybuffer';
       s.ws = ws;
+      ws.onopen = function () { if (session === s) s.opened = true; };
       ws.onmessage = function (ev) {
         if (session !== s) return;
         armStall(s);
         if (typeof ev.data === 'string') {
           var info;
           try { info = JSON.parse(ev.data); } catch (e) { return; }
+          if (info && info.type === 'init') s.gotInit = true;
           if (info && info.type === 'init') openMediaSource(s, info.codecs || s.codecs);
           return;
         }

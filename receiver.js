@@ -43,7 +43,7 @@
     video: video,
     overlay: overlay,
     overlayText: overlayText,
-    onStatus: (obj) => { if (session) send(session.ns, session.sender, obj); },
+    onStatus: (obj) => { if (session) { session.last = obj; send(session.ns, session.sender, obj); } },
     onStopped: resetUi
   });
 
@@ -54,10 +54,16 @@
   }
 
   function startMse(msg, ns, senderId) {
+    // The phone may repeat mirror.start while it has heard nothing: same stream -> just repeat our last answer.
+    if (session && session.ws === msg.ws) {
+      send(ns, senderId, session.last || { type: 'mirror.status', state: 'starting' });
+      return;
+    }
     stopMirror('restart');
-    session = { ns: ns, sender: senderId };
+    session = { ns: ns, sender: senderId, ws: msg.ws, last: null };
     player.hidden = true;
     context.setInactivityTimeout && context.setInactivityTimeout(24 * 3600);
+    status('starting');   // ack: tells the phone the message arrived (it keeps waiting for playing/error)
     mirror.start(msg);
   }
 
