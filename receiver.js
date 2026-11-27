@@ -60,8 +60,6 @@
   // We pull it back toward the live edge by speeding playback up a little when it falls behind — NEVER by seeking:
   // seeking a progressive live mp4 lands outside its seekable range and stalls the player for good.
   var liveTimer = null;
-  var LIVE_SMALL_S = 1.2;    // mild drift: nudge a little
-  var LIVE_BIG_S = 3.0;      // far behind: catch up faster (briefly)
   function mediaElement() {
     var vids = document.getElementsByTagName('video');
     for (var i = 0; i < vids.length; i++) {
@@ -84,10 +82,16 @@
         var end = v.buffered.end(v.buffered.length - 1);
         var lat = end - v.currentTime;
         if (!isFinite(lat) || lat < 0) return;
-        var rate = lat > LIVE_BIG_S ? 1.5 : (lat > LIVE_SMALL_S ? 1.12 : 1.0);
-        if (Math.abs(v.playbackRate - rate) > 0.01) v.playbackRate = rate;   // speed up only; never seek
+        // Aggressive catch-up: strong rates + low thresholds so we actually REACH the live edge and stay there,
+        // instead of settling a few seconds behind. Hysteresis-free, speed-only (never seek — that stalls it).
+        var rate =
+          lat > 2.0 ? 2.0 :
+          lat > 1.0 ? 1.6 :
+          lat > 0.6 ? 1.25 :
+          lat > 0.35 ? 1.08 : 1.0;
+        if (Math.abs(v.playbackRate - rate) > 0.01) v.playbackRate = rate;
       } catch (e) { /* ignore */ }
-    }, 700);
+    }, 400);
   }
 
   // Native path: the phone serves the fMP4 live stream over a plain HTTP GET and we let the built-in
