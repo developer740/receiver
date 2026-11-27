@@ -57,12 +57,11 @@
   }
 
   // The native CAF player buffers several seconds of a progressive live stream (that buffer IS the latency).
-  // getLiveSeekableRange() is null for a progressive mp4, so instead we read the real <video> element and chase
-  // its own buffered live edge: a gentle playbackRate nudge for small drift, a hard seek for a big gap.
+  // We pull it back toward the live edge by speeding playback up a little when it falls behind — NEVER by seeking:
+  // seeking a progressive live mp4 lands outside its seekable range and stalls the player for good.
   var liveTimer = null;
-  var LIVE_TARGET_S = 0.5;   // aim this far behind the buffered live edge
-  var LIVE_NUDGE_S = 0.9;    // above this, speed up a little to drift back toward live
-  var LIVE_JUMP_S = 2.0;     // above this, hard-seek to the edge
+  var LIVE_SMALL_S = 1.2;    // mild drift: nudge a little
+  var LIVE_BIG_S = 3.0;      // far behind: catch up faster (briefly)
   function mediaElement() {
     var vids = document.getElementsByTagName('video');
     for (var i = 0; i < vids.length; i++) {
@@ -81,20 +80,14 @@
     liveTimer = setInterval(function () {
       try {
         var v = mediaElement();
-        if (!v || !v.buffered || !v.buffered.length) return;
+        if (!v || !v.buffered || !v.buffered.length || v.paused) return;
         var end = v.buffered.end(v.buffered.length - 1);
         var lat = end - v.currentTime;
-        if (!isFinite(lat)) return;
-        if (lat > LIVE_JUMP_S) {
-          try { v.currentTime = end - LIVE_TARGET_S; } catch (e) {}   // too far behind: jump to the edge
-          v.playbackRate = 1.0;
-        } else if (lat > LIVE_NUDGE_S) {
-          v.playbackRate = 1.15;                                      // ~15% faster: catch up with no visible jump
-        } else {
-          v.playbackRate = 1.0;
-        }
+        if (!isFinite(lat) || lat < 0) return;
+        var rate = lat > LIVE_BIG_S ? 1.5 : (lat > LIVE_SMALL_S ? 1.12 : 1.0);
+        if (Math.abs(v.playbackRate - rate) > 0.01) v.playbackRate = rate;   // speed up only; never seek
       } catch (e) { /* ignore */ }
-    }, 500);
+    }, 700);
   }
 
   // Native path: the phone serves the fMP4 live stream over a plain HTTP GET and we let the built-in
