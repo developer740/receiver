@@ -73,24 +73,34 @@
     if (liveTimer) { clearInterval(liveTimer); liveTimer = null; }
     var v = mediaElement(); if (v) { try { v.playbackRate = 1.0; } catch (e) {} }
   }
+  var chaseTick = 0;
+  // Reports the measured latency to the phone every ~2s (logged by the SDK). Sentinels: -1 no media element found,
+  // -2 bad reading, -3 exception — so we can tell from logcat whether the chase can even see the player.
+  function report(latencyMs) { status('playing', { latencyMs: latencyMs }); }
   function startLiveChase() {
     stopLiveChase();
+    chaseTick = 0;
     liveTimer = setInterval(function () {
+      chaseTick++;
+      var tell = (chaseTick % 5) === 0;
       try {
         var v = mediaElement();
-        if (!v || !v.buffered || !v.buffered.length || v.paused) return;
+        if (!v || !v.buffered || !v.buffered.length) { if (tell) report(-1); return; }
         var end = v.buffered.end(v.buffered.length - 1);
         var lat = end - v.currentTime;
-        if (!isFinite(lat) || lat < 0) return;
-        // Aggressive catch-up: strong rates + low thresholds so we actually REACH the live edge and stay there,
-        // instead of settling a few seconds behind. Hysteresis-free, speed-only (never seek — that stalls it).
-        var rate =
-          lat > 2.0 ? 2.0 :
-          lat > 1.0 ? 1.6 :
-          lat > 0.6 ? 1.25 :
-          lat > 0.35 ? 1.08 : 1.0;
-        if (Math.abs(v.playbackRate - rate) > 0.01) v.playbackRate = rate;
-      } catch (e) { /* ignore */ }
+        if (!isFinite(lat) || lat < 0) { if (tell) report(-2); return; }
+        if (!v.paused) {
+          // Aggressive catch-up: strong rates + low thresholds so we actually REACH the live edge and stay there,
+          // instead of settling a few seconds behind. Speed-only (never seek — that stalls a progressive live mp4).
+          var rate =
+            lat > 2.0 ? 2.0 :
+            lat > 1.0 ? 1.6 :
+            lat > 0.6 ? 1.25 :
+            lat > 0.35 ? 1.08 : 1.0;
+          if (Math.abs(v.playbackRate - rate) > 0.01) v.playbackRate = rate;
+        }
+        if (tell) report(Math.round(lat * 1000));
+      } catch (e) { if (tell) report(-3); }
     }, 400);
   }
 
