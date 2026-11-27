@@ -49,8 +49,42 @@
 
   function stopMirror(reason) {
     if (!session) return;
-    mirror.stop(reason);   // no-op for the MJPEG path (no active MSE session)
+    if (session.native) { try { context.getPlayerManager().stop(); } catch (e) {} }
+    else mirror.stop(reason);   // no-op for the MJPEG path (no active MSE session)
     resetUi(reason);
+  }
+
+  // Native path: the phone serves the fMP4 live stream over a plain HTTP GET and we let the built-in
+  // CAF player play it (smooth + audio, buffering/jitter/A-V sync handled natively; http:// media URLs
+  // are allowed by the Cast framework, so no mixed-content block). No MSE / WebSocket.
+  function startNative(msg, ns, senderId) {
+    if (session && session.url === msg.url) {
+      send(ns, senderId, session.last || { type: 'mirror.status', state: 'starting' });
+      return;
+    }
+    stopMirror('restart');
+    session = { ns: ns, sender: senderId, url: msg.url, last: null, native: true };
+    video.hidden = true;
+    player.hidden = false;
+    overlay.hidden = true;
+    context.setInactivityTimeout && context.setInactivityTimeout(24 * 3600);
+    status('starting');
+    try {
+      var media = new cast.framework.messages.MediaInformation();
+      media.contentId = msg.url;
+      media.contentUrl = msg.url;
+      media.contentType = 'video/mp4';
+      media.streamType = cast.framework.messages.StreamType.LIVE;
+      var load = new cast.framework.messages.LoadRequestData();
+      load.media = media;
+      load.autoplay = true;
+      context.getPlayerManager().load(load)
+        .then(function () { status('playing'); })
+        .catch(function (e) { status('error', { error: 'load failed: ' + (e && (e.message || e)) }); resetUi('load failed'); });
+    } catch (e) {
+      status('error', { error: 'load exception: ' + (e && (e.message || e)) });
+      resetUi('load exception');
+    }
   }
 
   function startMse(msg, ns, senderId) {
@@ -84,7 +118,8 @@
       if (typeof msg === 'string') { try { msg = JSON.parse(msg); } catch (e) { return; } }
       if (!msg || typeof msg.type !== 'string') return;
       if (msg.type === 'mirror.start') {
-        if (msg.ws) startMse(msg, ns, event.senderId);
+        if (msg.native && msg.url) startNative(msg, ns, event.senderId);
+        else if (msg.ws) startMse(msg, ns, event.senderId);
         else if (msg.mode === 'mjpeg' && msg.url) startMjpeg(msg, ns, event.senderId);   // legacy transition, unused in v1
       } else if (msg.type === 'mirror.stop') {
         status('idle');
@@ -92,6 +127,13 @@
       }
     };
   }
+
+  context.getPlayerManager().addEventListener(cast.framework.events.EventType.ERROR, (e) => {
+    if (session && session.native) {
+      status('error', { error: 'player error ' + ((e && e.detailedErrorCode) || '') });
+      resetUi('player error');
+    }
+  });
 
   NAMESPACES.forEach((ns) => context.addCustomMessageListener(ns, onMessage(ns)));
   context.addEventListener(cast.framework.system.EventType.SENDER_DISCONNECTED, (e) => {
