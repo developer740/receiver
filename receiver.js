@@ -90,14 +90,18 @@
         var lat = end - v.currentTime;
         if (!isFinite(lat) || lat < 0) { if (tell) report(-2); return; }
         if (!v.paused) {
-          // Aggressive catch-up: strong rates + low thresholds so we actually REACH the live edge and stay there,
-          // instead of settling a few seconds behind. Speed-only (never seek — that stalls a progressive live mp4).
-          var rate =
-            lat > 2.0 ? 2.0 :
-            lat > 1.0 ? 1.6 :
-            lat > 0.6 ? 1.25 :
-            lat > 0.35 ? 1.08 : 1.0;
-          if (Math.abs(v.playbackRate - rate) > 0.01) v.playbackRate = rate;
+          // Gentle catch-up with hysteresis: max 1.25x, dead zone 0.5-0.9s (stay at 1.0, no flapping), never chase
+          // when the buffer is thin (<0.25s ahead would underrun -> CAF pauses to rebuffer -> latency spikes).
+          var target =
+            lat > 2.5 ? 1.25 :
+            lat > 1.5 ? 1.15 :
+            lat > 0.9 ? 1.05 : 1.0;
+          var cur = v.playbackRate || 1.0;
+          var rate = cur;
+          if (lat < 0.5) rate = 1.0;                       // back at the edge: stop chasing, let buffer refill
+          else if (lat > 0.9) rate = target;               // between 0.5 and 0.9s: keep current speed (dead zone)
+          if (lat < 0.25) rate = 1.0;
+          if (Math.abs(cur - rate) > 0.01) v.playbackRate = rate;
         }
         if (tell) report(Math.round(lat * 1000));
       } catch (e) { if (tell) report(-3); }
@@ -195,5 +199,14 @@
   NAMESPACES.forEach((ns) => { options.customNamespaces[ns] = cast.framework.system.MessageType.JSON; });
   options.disableIdleTimeout = false;
   options.maxInactivity = 3600;
+  // Small auto-pause/resume windows + high initial bandwidth: avoid long CAF rebuffer stalls on a live LAN stream.
+  try {
+    var pc = new cast.framework.PlaybackConfig();
+    pc.autoPauseDuration = 0.1;
+    pc.autoResumeDuration = 0.1;
+    pc.autoResumeNumberOfSegments = 1;
+    pc.initialBandwidth = 20000000;
+    options.playbackConfig = pc;
+  } catch (e) {}
   context.start(options);
 })();
