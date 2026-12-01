@@ -88,14 +88,23 @@
         if (!v || !v.buffered || !v.buffered.length) { if (tell) report(-1); return; }
         var end = v.buffered.end(v.buffered.length - 1);
         var lat = end - v.currentTime;
+        // A progressive live mp4 cannot play across a tfdt discontinuity (a key-frame jump in the
+        // hub leaves a gap -> an extra buffered range the player is stuck before), and a multi-second
+        // backlog never drains at 1.25x. Jump straight to the live edge, landing INSIDE the last
+        // buffered range so the seek never lands outside seekable (which stalls for good), then let
+        // the gentle chase hold it there.
+        if ((v.buffered.length > 1 || lat > 3.0) && isFinite(end) && end - 0.5 > v.currentTime) {
+          try { v.currentTime = end - 0.5; v.playbackRate = 1.0; } catch (e) {}
+          if (tell) report(Math.round(lat * 1000));
+          return;
+        }
         if (!isFinite(lat) || lat < 0) { if (tell) report(-2); return; }
         if (!v.paused) {
-          // Gentle catch-up with hysteresis: max 1.25x, dead zone 0.5-0.9s (stay at 1.0, no flapping), never chase
+          // Gentle catch-up with hysteresis: dead zone 0.5-0.9s (stay at 1.0, no flapping), never chase
           // when the buffer is thin (<0.25s ahead would underrun -> CAF pauses to rebuffer -> latency spikes).
           var target =
-            lat > 2.5 ? 1.25 :
-            lat > 1.5 ? 1.15 :
-            lat > 0.9 ? 1.05 : 1.0;
+            lat > 1.5 ? 1.4 :
+            lat > 0.9 ? 1.15 : 1.0;
           var cur = v.playbackRate || 1.0;
           var rate = cur;
           if (lat < 0.5) rate = 1.0;                       // back at the edge: stop chasing, let buffer refill
