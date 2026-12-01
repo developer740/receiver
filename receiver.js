@@ -93,8 +93,12 @@
         // backlog never drains at 1.25x. Jump straight to the live edge, landing INSIDE the last
         // buffered range so the seek never lands outside seekable (which stalls for good), then let
         // the gentle chase hold it there.
-        if ((v.buffered.length > 1 || lat > 3.0) && isFinite(end) && end - 0.5 > v.currentTime) {
-          try { v.currentTime = end - 0.5; v.playbackRate = 1.0; } catch (e) {}
+        // With a contiguous (never-dropped) progressive feed, playbackRate cannot reduce latency: the native player
+        // just refills its live buffer, pinning latency at that buffer depth (~2.6s). Seeking currentTime forward to
+        // the live edge (inside the buffered range, so never outside seekable) is the only lever. Do it whenever we
+        // are > ~1.3s behind, or across any discontinuity (multiple buffered ranges).
+        if ((v.buffered.length > 1 || lat > 1.3) && isFinite(end) && end - 0.6 > v.currentTime) {
+          try { v.currentTime = end - 0.6; v.playbackRate = 1.0; } catch (e) {}
           if (tell) report(Math.round(lat * 1000));
           return;
         }
