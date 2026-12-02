@@ -5,6 +5,9 @@
   <title>MirrorSDK Receiver</title>
   <link rel="stylesheet" href="styles.css">
   <script src="https://www.gstatic.com/cast/sdk/libs/caf_receiver/v3/cast_receiver_framework.js"></script>
+  <!-- mpegts.js: plays the live MPEG-TS screen-mirror stream (H.264 + AAC) through MSE with low-latency liveSync,
+       like CastDuo. `defer` so it loads in parallel and is ready before the first mirror.start. -->
+  <script defer src="https://cdn.jsdelivr.net/npm/mpegts.js@1.8.0/dist/mpegts.min.js"></script>
 </head>
 <body>
   <!-- Normal media casting (MirrorSDK cast) keeps working through the standard CAF player. -->
@@ -15,7 +18,7 @@
   <img id="mjpeg" alt="" hidden>
   <div id="overlay" hidden><div class="spinner"></div><p id="overlay-text">Connecting…</p></div>
 
-  <script src="mirror-player.js?v=3"></script>
-  <script src="receiver.js?v=3"></script>
+  <script src="mirror-player.js?v=4"></script>
+  <script src="receiver.js?v=4"></script>
 </body>
 </html>

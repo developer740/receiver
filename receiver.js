@@ -48,10 +48,21 @@
     onStopped: resetUi
   });
 
+  var tsPlayer = null;
+  function destroyTsPlayer() {
+    if (!tsPlayer) return;
+    try { tsPlayer.pause(); } catch (e) {}
+    try { tsPlayer.unload(); } catch (e) {}
+    try { tsPlayer.detachMediaElement(); } catch (e) {}
+    try { tsPlayer.destroy(); } catch (e) {}
+    tsPlayer = null;
+  }
+
   function stopMirror(reason) {
     if (!session) return;
     stopLiveChase();
-    if (session.native) { try { context.getPlayerManager().stop(); } catch (e) {} }
+    if (session.ts) destroyTsPlayer();
+    else if (session.native) { try { context.getPlayerManager().stop(); } catch (e) {} }
     else mirror.stop(reason);   // no-op for the MJPEG path (no active MSE session)
     resetUi(reason);
   }
@@ -154,6 +165,67 @@
     }
   }
 
+  // CastDuo-style path: the phone serves live MPEG-TS (H.264 + AAC, shared clock) and mpegts.js plays it through MSE.
+  // It chases the live edge by nudging playbackRate to 1.05x (liveSync) — never by seeking currentTime, which stalls a
+  // live stream. A/V sync is inherent (both muxed in one TS). This replaces the native-player + currentTime-seek path.
+  function startMpegTs(msg, ns, senderId) {
+    if (session && session.url === msg.url) {
+      send(ns, senderId, session.last || { type: 'mirror.status', state: 'starting' });
+      return;
+    }
+    stopMirror('restart');
+    session = { ns: ns, sender: senderId, url: msg.url, last: null, ts: true };
+    player.hidden = true;        // hide the CAF cast-media-player; mpegts.js drives <video id="mirror">
+    video.hidden = false;
+    video.style.objectFit = 'contain';
+    overlay.hidden = true;
+    context.setInactivityTimeout && context.setInactivityTimeout(24 * 3600);
+    status('starting');
+    if (typeof mpegts === 'undefined' || !mpegts.getFeatureList || !mpegts.getFeatureList().mseLivePlayback) {
+      status('error', { error: 'mpegts.js not available on this TV' });
+      resetUi('mpegts missing');
+      return;
+    }
+    try {
+      if (mpegts.LoggingControl) mpegts.LoggingControl.enableAll = false;
+      var p = mpegts.createPlayer(
+        { type: 'mse', isLive: true, url: msg.url },
+        {
+          enableStashBuffer: true,
+          stashInitialSize: 16384,
+          lazyLoad: false,
+          deferLoadAfterSourceOpen: false,
+          autoCleanupSourceBuffer: true,
+          autoCleanupMaxBackwardDuration: 5,
+          autoCleanupMinBackwardDuration: 2,
+          fixAudioTimestampGap: true,
+          liveBufferLatencyChasing: false,   // only playbackRate chases the live edge — no seek
+          liveSync: true,
+          liveSyncMaxLatency: 1.2,
+          liveSyncTargetLatency: 0.3,
+          liveSyncPlaybackRate: 1.05,
+        }
+      );
+      tsPlayer = p;
+      p.on(mpegts.Events.ERROR, function (type, detail) {
+        if (!session || !session.ts) return;
+        status('error', { error: 'mpegts ' + type + ' / ' + detail });
+        resetUi('mpegts error');
+      });
+      p.attachMediaElement(video);
+      p.load();
+      video.muted = false;
+      video.volume = 1;
+      Promise.resolve(video.play()).then(
+        function () { if (session && session.ts) { overlay.hidden = true; status('playing'); } },
+        function () { status('error', { error: 'play rejected' }); resetUi('play rejected'); }
+      );
+    } catch (e) {
+      status('error', { error: 'mpegts exception: ' + (e && (e.message || e)) });
+      resetUi('mpegts exception');
+    }
+  }
+
   function startMse(msg, ns, senderId) {
     // The phone may repeat mirror.start while it has heard nothing: same stream -> just repeat our last answer.
     if (session && session.ws === msg.ws) {
@@ -185,7 +257,8 @@
       if (typeof msg === 'string') { try { msg = JSON.parse(msg); } catch (e) { return; } }
       if (!msg || typeof msg.type !== 'string') return;
       if (msg.type === 'mirror.start') {
-        if (msg.native && msg.url) startNative(msg, ns, event.senderId);
+        if (msg.container === 'ts' && msg.url) startMpegTs(msg, ns, event.senderId);
+        else if (msg.native && msg.url) startNative(msg, ns, event.senderId);
         else if (msg.ws) startMse(msg, ns, event.senderId);
         else if (msg.mode === 'mjpeg' && msg.url) startMjpeg(msg, ns, event.senderId);   // legacy transition, unused in v1
       } else if (msg.type === 'mirror.stop') {
