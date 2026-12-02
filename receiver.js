@@ -191,19 +191,20 @@
       var p = mpegts.createPlayer(
         { type: 'mse', isLive: true, url: msg.url },
         {
-          enableStashBuffer: true,
-          stashInitialSize: 16384,
+          enableStashBuffer: false,          // don't pre-buffer before demux — start at the live edge, lowest latency
           lazyLoad: false,
           deferLoadAfterSourceOpen: false,
           autoCleanupSourceBuffer: true,
-          autoCleanupMaxBackwardDuration: 5,
-          autoCleanupMinBackwardDuration: 2,
+          autoCleanupMaxBackwardDuration: 3,
+          autoCleanupMinBackwardDuration: 1,
           fixAudioTimestampGap: true,
-          liveBufferLatencyChasing: false,   // only playbackRate chases the live edge — no seek
+          liveBufferLatencyChasing: true,    // actively pull the <video> to the live edge, not just playbackRate
+          liveBufferLatencyMaxLatency: 0.9,  // seek to live when buffered-ahead exceeds this
+          liveBufferLatencyMinRemain: 0.2,
           liveSync: true,
-          liveSyncMaxLatency: 1.2,
+          liveSyncMaxLatency: 0.9,           // seek down to target when latency passes this (was 1.2 -> ~1-2 s drift)
           liveSyncTargetLatency: 0.3,
-          liveSyncPlaybackRate: 1.05,
+          liveSyncPlaybackRate: 1.08,
         }
       );
       tsPlayer = p;
