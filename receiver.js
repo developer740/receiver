@@ -199,11 +199,11 @@
           autoCleanupMinBackwardDuration: 1,
           fixAudioTimestampGap: true,
           liveBufferLatencyChasing: true,    // actively pull the <video> to the live edge, not just playbackRate
-          liveBufferLatencyMaxLatency: 0.9,  // seek to live when buffered-ahead exceeds this
-          liveBufferLatencyMinRemain: 0.2,
+          liveBufferLatencyMaxLatency: 0.6,  // seek to live when buffered-ahead exceeds this
+          liveBufferLatencyMinRemain: 0.1,
           liveSync: true,
-          liveSyncMaxLatency: 0.9,           // seek down to target when latency passes this (was 1.2 -> ~1-2 s drift)
-          liveSyncTargetLatency: 0.3,
+          liveSyncMaxLatency: 0.6,           // seek down to target when latency passes this
+          liveSyncTargetLatency: 0.2,        // hold ~0.2 s of buffer (lower = less delay, higher = fewer stalls)
           liveSyncPlaybackRate: 1.08,
         }
       );
