@@ -213,6 +213,13 @@
         status('error', { error: 'mpegts ' + type + ' / ' + detail });
         resetUi('mpegts error');
       });
+      // A live stream only completes when the phone stopped serving it (broadcast ended), possibly while the sender
+      // app is suspended and cannot send mirror.stop.
+      p.on(mpegts.Events.LOADING_COMPLETE, function () {
+        if (!session || !session.ts || tsPlayer !== p) return;   // ignore a player already replaced by a restart
+        status('idle');
+        stopMirror('stream ended');
+      });
       p.attachMediaElement(video);
       p.load();
       video.muted = false;
@@ -278,7 +285,11 @@
 
   NAMESPACES.forEach((ns) => context.addCustomMessageListener(ns, onMessage(ns)));
   context.addEventListener(cast.framework.system.EventType.SENDER_DISCONNECTED, (e) => {
-    if (session && e.senderId === session.sender) stopMirror('sender disconnected');
+    if (!session || e.senderId !== session.sender) return;
+    // TS mirror: the stream is served by the phone's Broadcast Extension, which keeps running while the iOS app is
+    // suspended in the background (its Cast socket drops). Keep playing; LOADING_COMPLETE / ERROR end the session.
+    if (session.ts) return;
+    stopMirror('sender disconnected');
   });
 
   const options = new cast.framework.CastReceiverOptions();
